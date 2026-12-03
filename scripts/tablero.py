@@ -15,6 +15,7 @@ Las teselas de OpenStreetMap se cargan de internet al abrirlo.
 """
 
 import html
+import json
 from pathlib import Path
 
 import folium
@@ -30,6 +31,8 @@ from mapa1_puntos import crear_mapa as crear_mapa_puntos
 from mapa2_coropleta import COLORES as COLORES_DEP, CORTES as CORTES_DEP, ETIQUETAS as ETIQ_DEP
 from mapa2_coropleta import SIN_DATOS, contar
 from mapa3_raster import calcular
+from mapa4_cultivos import coberturas, distritos_apurimac, grilla_cultivo
+from mapa5_temperatura import calcular as calcular_temperatura
 
 RAIZ = Path(__file__).resolve().parent.parent
 SALIDA = RAIZ / "index.html"
@@ -62,7 +65,7 @@ def leyenda(titulo: str, etiquetas, colores, abajo: str = "24px", izquierda: boo
     lado = "left:12px" if izquierda else "right:12px"
     return Element(
         f"<div id='{id_}' style='display:{'block' if visible else 'none'};"
-        f"position:fixed;bottom:{abajo};{lado};z-index:9999;background:rgba(255,255,255,.94);"
+        f"position:fixed;bottom:{abajo};{lado};z-index:600;background:rgba(255,255,255,.94);"
         f"padding:8px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.25);"
         f"font:12px/1.3 system-ui,sans-serif;color:{estilo.TINTA}'><b>{titulo}</b>{filas}</div>")
 
@@ -181,6 +184,103 @@ def mapa_region() -> tuple[folium.Map, gpd.GeoDataFrame]:
     return m, d
 
 
+# ---------- Mapa 5: Apurímac, frío, calor y chacras ----------
+def bloque_leyenda(id_: str, titulo: str, etiquetas, colores, visible: bool) -> str:
+    filas = "".join(
+        f"<div style='display:flex;align-items:center;gap:6px;margin-top:3px'>"
+        f"<span style='width:12px;height:12px;border-radius:2px;background:{c};"
+        f"box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)'></span>{e}</div>"
+        for e, c in zip(etiquetas, colores))
+    return (f"<div id='{id_}' style='display:{'block' if visible else 'none'};background:rgba(255,255,255,.94);"
+            f"padding:8px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.25)'><b>{titulo}</b>{filas}</div>")
+
+
+def mapa_clima(poblacion: gpd.GeoDataFrame) -> folium.Map:
+    d = calcular_temperatura()
+    cob = coberturas(distritos_apurimac())
+    d = d.merge(cob[["codigo_gadm", "cultivo"]], on="codigo_gadm")
+    d = d.merge(poblacion[["codigo_gadm", "cambio_pct"]], on="codigo_gadm")
+    d["geometry"] = d.geometry.simplify(0.001, preserve_topology=True)
+    d["heladas_t"] = d.heladas_anio.map(lambda v: f"{v:.0f} días")
+    d["heladas_tend_t"] = d.heladas_tend.map(lambda v: f"{v:+.1f} días por década".replace("-", "−"))
+    d["tmax_tend_t"] = d.tmax_tend.map(lambda v: f"+{v:.2f} °C por década")
+    d["cultivo_t"] = d.cultivo.map(lambda v: f"{v:.1f} %")
+    d["poblacion_t"] = d.cambio_pct.map(lambda v: f"{v:+.1f} % (2000–2020)".replace("-", "−"))
+
+    minx, miny, maxx, maxy = d.total_bounds
+    m = folium.Map(tiles="OpenStreetMap")
+    m.fit_bounds([[miny, minx], [maxy, maxx]])
+
+    capas = [  # (nombre, columna, cortes, colores, etiquetas, visible, id de la leyenda)
+        ("Heladas: días al año", "heladas_anio", [1, 15, 45, 90, 150], estilo.FRIO,
+         ["casi ninguna (< 1)", "1 – 15", "15 – 45", "45 – 90", "90 – 150", "más de 150"], True, "ley-heladas"),
+        ("Menos heladas: cambio por década", "heladas_tend", [-10, -5, -1, 1, 5], estilo.HELADAS_CAMBIO,
+         ["−10 días o más", "−10 a −5", "−5 a −1", "sin cambio (±1)", "+1 a +5", "más de +5"], False, "ley-menos"),
+        ("Calor: aumento de la máxima", "tmax_tend", [0.31, 0.33, 0.35, 0.37], estilo.CALIDO,
+         ["+0.29 a +0.31 °C", "+0.31 a +0.33 °C", "+0.33 a +0.35 °C", "+0.35 a +0.37 °C", "más de +0.37 °C"],
+         False, "ley-calor"),
+    ]
+    campos = ["distrito", "provincia", "heladas_t", "heladas_tend_t", "tmax_tend_t", "cultivo_t", "poblacion_t"]
+    alias = ["Distrito", "Provincia", "Heladas al año", "Cambio en heladas", "Máxima", "Tierra de cultivo",
+             "Población"]
+    bloques, ids = [], {}
+    for nombre, col, cortes, colores, etiquetas, visible, id_ in capas:
+        folium.GeoJson(
+            d[campos + [col, "geometry"]].to_json(), name=nombre, show=visible,
+            style_function=lambda f, col=col, cortes=cortes, colores=colores: {
+                "fillColor": colores[int(np.digitize(f["properties"][col], cortes))],
+                "fillOpacity": 0.82, "color": "white", "weight": 0.7},
+            highlight_function=lambda f: {"weight": 3, "color": estilo.TINTA},
+            tooltip=folium.GeoJsonTooltip(fields=campos, aliases=alias, sticky=True),
+        ).add_to(m)
+        usados = sorted(set(np.digitize(d[col], cortes)))
+        bloques.append(bloque_leyenda(id_, nombre, [etiquetas[i] for i in usados],
+                                      [colores[i] for i in usados], visible))
+        ids[nombre] = id_
+
+    # Chacras: grilla de 300 m de ESA WorldCover
+    frac, t = grilla_cultivo(distritos_apurimac())
+    cortes_c = [0.02, 0.1, 0.25, 0.5]
+    colores_c = estilo.VERDES[2:6]
+    rgba = np.zeros((*frac.shape, 4), dtype=np.uint8)
+    clase = np.digitize(np.nan_to_num(frac, nan=0), cortes_c)
+    for i, hexa in enumerate(colores_c, start=1):
+        sel = clase == i
+        rgba[sel, :3] = [int(hexa[j:j + 2], 16) for j in (1, 3, 5)]
+        rgba[sel, 3] = 235
+    limites = [[t.f + t.e * frac.shape[0], t.c], [t.f, t.c + t.a * frac.shape[1]]]
+    nombre_c = "Chacras 2021 (satélite, 300 m)"
+    # Plano propio por encima de los distritos, sin bloquear el cursor (para que funcionen los recuadros).
+    folium.map.CustomPane("chacras", z_index=450, pointer_events=False).add_to(m)
+    folium.raster_layers.ImageOverlay(rgba, bounds=limites, mercator_project=True, name=nombre_c,
+                                      show=False, pane="chacras").add_to(m)
+    bloques.append(bloque_leyenda("ley-chacras", "Chacras: cultivo en la celda",
+                                  ["2 – 10 %", "10 – 25 %", "25 – 50 %", "más de 50 %"], colores_c, False))
+    ids[nombre_c] = "ley-chacras"
+
+    deps = gpd.read_file(GADM1)
+    folium.GeoJson(deps[deps.NAME_1 == "Apurímac"].geometry.simplify(0.001).to_json(),
+                   name="Límite de Apurímac", control=False,
+                   style_function=lambda f: {"fill": False, "color": estilo.TINTA, "weight": 2}).add_to(m)
+    folium.LayerControl(collapsed=False, position="topright").add_to(m)
+
+    # Leyendas apiladas abajo a la izquierda; cada una aparece solo con su capa.
+    m.get_root().html.add_child(Element(
+        "<div style='position:fixed;bottom:24px;left:12px;z-index:600;display:flex;flex-direction:column;"
+        f"gap:8px;font:12px/1.3 system-ui,sans-serif;color:{estilo.TINTA}'>{''.join(bloques)}</div>"))
+    m.get_root().html.add_child(Element(f"""<script>
+      window.addEventListener("load", function () {{
+        var mapa = window["{m.get_name()}"];
+        var ids = {json.dumps(ids, ensure_ascii=False)};
+        function mostrar(nombre, si) {{
+          if (ids[nombre]) document.getElementById(ids[nombre]).style.display = si ? "block" : "none";
+        }}
+        mapa.on("overlayadd", function (e) {{ mostrar(e.name, true); }});
+        mapa.on("overlayremove", function (e) {{ mostrar(e.name, false); }});
+      }});</script>"""))
+    return m
+
+
 def incrustar(mapa: folium.Map) -> str:
     codigo = mapa.get_root().render()
     return (f'<iframe class="mapa" title="mapa" loading="lazy" '
@@ -246,6 +346,10 @@ def pagina(cifras, secciones) -> str:
       <li>Límites administrativos: GADM 4.1, niveles 1 (departamentos) y 3 (distritos).</li>
       <li>Población: WorldPop, Global 2000–2020, 1 km, sin restringir (per_ppp_2000 y per_ppp_2020).
         El total de Apurímac en 2020 (437 042) queda 1.5 % sobre la estimación del INEI (430 736).</li>
+      <li>Temperatura: SENAMHI, PISCOt v1.1 (0.1°, mínima diaria y máxima mensual, 1981–2016), vía IRI Data Library.
+        Helada: día con mínima bajo 0 °C.</li>
+      <li>Tierra de cultivo: ESA WorldCover 2021 (10 m). Subestima las parcelas andinas pequeñas o en descanso:
+        muestra dónde hay chacras, no cuántas hectáreas.</li>
       <li>Mapas base: © colaboradores de OpenStreetMap.</li>
     </ul>
     Elaboración propia.
@@ -280,6 +384,9 @@ def main() -> None:
         ("Apurímac: población", "Usa el control de capas (arriba a la derecha) para prender la grilla de "
          "población 2020 o el cambio 2000–2020 por distrito; pasa el cursor sobre un distrito para ver sus cifras.",
          m4),
+        ("Apurímac: frío, calor y chacras", "Heladas y temperatura máxima 1981–2016 (SENAMHI, PISCO) y tierra de "
+         "cultivo 2021 (satélite). Prende las capas en el control de arriba a la derecha; pasa el cursor sobre un "
+         "distrito para ver todas sus cifras, incluido el cambio de población.", mapa_clima(distritos)),
     ]
     SALIDA.write_text(pagina(cifras, secciones), encoding="utf-8")
     print(f"Guardado en {SALIDA.relative_to(RAIZ)} ({SALIDA.stat().st_size / 1e6:.1f} MB)")

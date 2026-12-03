@@ -17,12 +17,21 @@ from urllib.parse import unquote, urlparse
 RAIZ = Path(__file__).resolve().parent.parent
 DATOS = RAIZ / "datos"
 
+PISCO = "https://iridl.ldeo.columbia.edu/SOURCES/.SENAMHI/.HSR/.PISCO/.Temp/.v1p1"
+
 URLS = [
     "https://www.datosabiertos.gob.pe/sites/default/files/Compromisos%20Abiertos%20en%20Espacios%20de%20Dialogo_Jun2026.csv",
     "https://geodata.ucdavis.edu/gadm/gadm4.1/json/gadm41_PER_1.json.zip",
     "https://geodata.ucdavis.edu/gadm/gadm4.1/json/gadm41_PER_3.json.zip",
     "https://data.worldpop.org/GIS/Population/Global_2000_2020_1km/2000/PER/per_ppp_2000_1km_Aggregated.tif",
     "https://data.worldpop.org/GIS/Population/Global_2000_2020_1km/2020/PER/per_ppp_2020_1km_Aggregated.tif",
+    # Cobertura del suelo 10 m (ESA WorldCover 2021); este bloque (15°S–12°S, 75°W–72°W) cubre Apurímac.
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S15W075_Map.tif",
+    # Temperatura PISCOt v1.1 del SENAMHI (IRI Data Library), recortada a la zona de Apurímac (74–72°W, 15–13°S).
+    (f"{PISCO}/.tmax/.stable/.monthly/.tmax/X/-74/-72/RANGEEDGES/Y/-15/-13/RANGEEDGES/data.nc",
+     "pisco_tmax_mensual_apurimac.nc"),
+    (f"{PISCO}/.tmin/.stable/.daily/.tmin/X/-74/-72/RANGEEDGES/Y/-15/-13/RANGEEDGES/data.nc",
+     "pisco_tmin_diaria_apurimac.nc"),
 ]
 
 CABECERAS = {"User-Agent": "Mozilla/5.0 (descarga-datos-mapas)"}
@@ -78,7 +87,10 @@ def main() -> int:
     resultados, fallos = [], []
 
     for i, url in enumerate(URLS, 1):
-        nombre = unquote(Path(urlparse(url).path).name)
+        if isinstance(url, tuple):  # (url, nombre de archivo) cuando la URL no trae un nombre útil
+            url, nombre = url
+        else:
+            nombre = unquote(Path(urlparse(url).path).name)
         destino = DATOS / nombre
         print(f"[{i}/{len(URLS)}] {nombre}")
         try:

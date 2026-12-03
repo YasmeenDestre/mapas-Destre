@@ -31,6 +31,15 @@ VERDES = ["#eef4e9", "#d2e6cb", "#a9d0a8", "#77b38d", "#4a9171", "#2c6e58", "#17
 # Cambio de población: arcilla apagado (pierde) – gris (estable) – azul (gana)
 DIVERGENTE = ["#9c5b4a", "#c48a74", "#e5c3b3", "#eeede8", "#c3dde3", "#86bccb", "#4b8fa9", "#1f5a7a"]
 
+# Frío (días de helada): azules de claro a pizarra
+FRIO = ["#eef3f6", "#c9dce6", "#9cc2d3", "#6a9fbb", "#3f7a9c", "#24506e"]
+
+# Calor (aumento de temperatura): arena -> arcilla apagado
+CALIDO = ["#f3ece4", "#e5cdb8", "#d0a68a", "#b57d63", "#8f5644"]
+
+# Cambio en heladas: menos heladas (arcilla) – sin cambio (gris) – más heladas (azul)
+HELADAS_CAMBIO = ["#9c5b4a", "#c48a74", "#e5c3b3", "#eeede8", "#9cc2d3", "#3f7a9c"]
+
 # Interfaz del tablero
 ACENTO = "#2c6c83"
 FONDO = "#f3f5f4"
