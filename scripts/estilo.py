@@ -20,7 +20,7 @@ TIPOS = {"PIP": "#2b6290", "ACTIVIDAD": "#4f9a78"}
 GRUPOS = ["#8fc1b5", "#4f979b", "#24506e"]
 
 # Mapa de calor: de verde agua claro a azul pizarra
-CALOR = {0.2: "#cfe6df", 0.45: "#82bdb4", 0.7: "#3f8590", 1.0: "#1b4660"}
+CALOR = {0.15: "#7fc0b2", 0.4: "#3f8f94", 0.7: "#2c6c83", 1.0: "#16384f"}
 
 # Compromisos por departamento: 5 clases, verde azulado -> azul pizarra
 SECUENCIAL = ["#b5d9cf", "#82bdb4", "#4f979b", "#2c6c83", "#1b4660"]

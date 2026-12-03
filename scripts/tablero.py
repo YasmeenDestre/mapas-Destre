@@ -70,10 +70,10 @@ def leyenda(titulo: str, etiquetas, colores, abajo: str = "24px", izquierda: boo
 # ---------- Mapa 2: mapa de calor ----------
 def mapa_calor(df) -> folium.Map:
     m = folium.Map(location=[-9.2, -75.0], zoom_start=5, tiles="OpenStreetMap")
-    HeatMap(df[["LAT", "LON"]].values.tolist(), radius=22, blur=18, min_opacity=0.35,
+    HeatMap(df[["LAT", "LON"]].values.tolist(), radius=24, blur=16, min_opacity=0.55,
             max_zoom=9, gradient=estilo.CALOR).add_to(m)
     m.get_root().html.add_child(leyenda(
-        "Concentración de compromisos", ["baja", "media", "alta"], [estilo.CALOR[0.2], estilo.CALOR[0.7], estilo.CALOR[1.0]]))
+        "Concentración de compromisos", ["baja", "media", "alta"], [estilo.CALOR[0.15], estilo.CALOR[0.7], estilo.CALOR[1.0]]))
     return m
 
 
